@@ -20,9 +20,11 @@
 }
 
 * { box-sizing: border-box; }
-html, body, #root { min-height: 100%; }
-body {
+html, body, #root {
+  height: 100%;
   margin: 0;
+}
+body {
   font-family: var(--font);
   color: var(--ink);
   background:
@@ -46,7 +48,9 @@ img { max-width: 100%; display: block; }
 
 /* Login */
 .login-page {
-  min-height: 100vh;
+  min-height: 100%;
+  height: 100%;
+  overflow: auto;
   display: grid;
   grid-template-columns: 1.1fr 0.9fr;
 }
@@ -120,12 +124,13 @@ img { max-width: 100%; display: block; }
 .app-shell {
   display: grid;
   grid-template-columns: var(--sidebar) 1fr;
-  min-height: 100vh;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
 }
 .sidebar {
-  position: sticky;
-  top: 0;
-  height: 100vh;
+  height: 100%;
+  min-height: 0;
   padding: 24px 16px;
   background: linear-gradient(180deg, #1c1c1c 0%, #2a211c 100%);
   color: #f5f0ea;
@@ -133,6 +138,7 @@ img { max-width: 100%; display: block; }
   flex-direction: column;
   gap: 8px;
   z-index: 30;
+  overflow-y: auto;
 }
 .brand {
   display: flex;
@@ -194,19 +200,21 @@ img { max-width: 100%; display: block; }
 
 .main {
   min-width: 0;
+  min-height: 0;
+  height: 100%;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 .topbar {
-  position: sticky;
-  top: 0;
+  flex-shrink: 0;
   z-index: 20;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
   padding: 16px 24px;
-  background: rgba(247,244,239,0.82);
+  background: rgba(247,244,239,0.92);
   backdrop-filter: blur(14px);
   border-bottom: 1px solid rgba(232,228,223,0.8);
 }
@@ -220,7 +228,17 @@ img { max-width: 100%; display: block; }
   box-shadow: var(--shadow);
   cursor: pointer;
 }
-.content { padding: 24px; animation: fade 0.35s ease both; }
+.content {
+  flex: 1;
+  min-height: 0;
+  padding: 24px;
+  padding-bottom: 40px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  animation: fade 0.35s ease both;
+}
 
 .page-head {
   display: flex;
@@ -486,8 +504,72 @@ table.data tr:hover td { background: #fffaf6; }
   font-size: 0.82rem;
 }
 .boq-builder .item-rows {
-  overflow-x: auto;
+  /* Do NOT set overflow-x alone — it traps vertical wheel scroll */
   padding-bottom: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.boq-builder .item-block {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fff;
+  overflow-x: auto;
+  overflow-y: clip;
+}
+.boq-builder .item-block .item-row {
+  border: 0;
+  border-radius: 0;
+  margin: 0;
+  background: transparent;
+}
+.boq-builder .item-block .item-row.with-image {
+  min-width: 980px;
+}
+.boq-builder .deduct-panel {
+  border-top: 1px dashed #e8c4a8;
+  background: linear-gradient(180deg, #fff8f2 0%, #ffffff 100%);
+  padding: 10px 12px 12px;
+}
+.boq-builder .deduct-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.82rem;
+  color: var(--ink-soft);
+  margin-bottom: 8px;
+}
+.boq-builder .deduct-head b { color: var(--ink); }
+.boq-builder .deduct-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.boq-builder .deduct-row {
+  display: grid;
+  grid-template-columns: 1.4fr 0.55fr 0.7fr 0.7fr 0.7fr 0.7fr auto;
+  gap: 6px;
+  align-items: center;
+}
+.boq-builder .deduct-row-head {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding: 0 2px;
+}
+.boq-builder .deduct-row input {
+  min-width: 0;
+  width: 100%;
+  padding: 7px 8px;
+  border-radius: 8px;
+}
+.boq-builder .deduct-row input[type='number'] {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 .boq-builder .item-row {
   display: grid;
@@ -802,6 +884,12 @@ table.data tr:hover td { background: #fffaf6; }
   gap: 8px;
   align-items: flex-start;
 }
+.boq-deduct-note {
+  margin-top: 4px;
+  font-size: 0.78rem;
+  color: #8a4b1f;
+  line-height: 1.35;
+}
 .spec-text {
   white-space: pre-wrap;
   line-height: 1.35;
@@ -1037,14 +1125,16 @@ table.data tr:hover td { background: #fffaf6; }
     position: fixed;
     left: 0;
     top: 0;
+    height: 100%;
     width: min(280px, 86vw);
     transform: translateX(-105%);
     transition: transform 0.25s ease;
   }
   .sidebar.open { transform: none; }
   .menu-btn { display: inline-grid; place-items: center; }
-  .content { padding: 16px; }
+  .content { padding: 16px; padding-bottom: 36px; }
   .form-grid { grid-template-columns: 1fr; }
+  .boq-builder .item-block .item-row { min-width: 860px; }
 }
 
 @media (max-width: 640px) {

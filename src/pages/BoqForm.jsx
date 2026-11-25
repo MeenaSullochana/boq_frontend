@@ -24,6 +24,15 @@ function catLabel(cat) {
 
 const inr = (n) => Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 });
 
+const blankDeduction = () => ({
+  label: 'Door deduction',
+  nos: -1,
+  width: '',
+  height: '',
+  depth: '',
+  qty: 0,
+});
+
 const blankItem = () => ({
   product: '',
   categoryId: '',
@@ -38,6 +47,8 @@ const blankItem = () => ({
   depth: '',
   nos: 1,
   quantity: 1,
+  grossQty: 0,
+  deductions: [],
   qty: 1,
   rate: 0,
   amount: 0,
@@ -53,6 +64,9 @@ function applyCalc(item) {
     nos: 1,
     quantity: calc.quantity,
     formulaArea: calc.formulaArea,
+    grossQty: calc.grossQty,
+    deductions: calc.deductions,
+    deductTotal: calc.deductTotal,
     qty: calc.qty,
     rate: calc.rate,
     amount: calc.amount,
@@ -119,6 +133,14 @@ export default function BoqForm() {
                     formulaType: i.formulaType || FORMULA_TYPES.NONE,
                     quantity: quantityFromSavedItem(i),
                     nos: 1,
+                    deductions: (i.deductions || []).map((d) => ({
+                      label: d.label || 'Deduction',
+                      nos: d.nos ?? -1,
+                      width: d.width || '',
+                      height: d.height || '',
+                      depth: d.depth || '',
+                      qty: d.qty || 0,
+                    })),
                   };
                   return applyCalc(base);
                 })
@@ -166,11 +188,12 @@ export default function BoqForm() {
           }
         }
 
-        // Switching to None → clear dims (do not ask W/H/D)
+        // Switching to None → clear dims + deductions (do not ask W/H/D)
         if (patch.formulaType === FORMULA_TYPES.NONE) {
           next.width = '';
           next.height = '';
           next.depth = '';
+          next.deductions = [];
         }
 
         const dimOrQtyChanged =
@@ -178,7 +201,8 @@ export default function BoqForm() {
           patch.height !== undefined ||
           patch.depth !== undefined ||
           patch.quantity !== undefined ||
-          patch.formulaType !== undefined;
+          patch.formulaType !== undefined ||
+          patch.deductions !== undefined;
         if (dimOrQtyChanged || patch.specification !== undefined) {
           next.specification = withSizeInSpec(
             next.specification,
@@ -196,6 +220,38 @@ export default function BoqForm() {
       }
 
       items[idx] = next;
+      return { ...prev, items };
+    });
+  };
+
+  const addDeduction = (idx) => {
+    setForm((prev) => {
+      const items = [...prev.items];
+      const item = items[idx];
+      if (!formulaNeedsDims(item.formulaType)) return prev;
+      const deductions = [...(item.deductions || []), blankDeduction()];
+      items[idx] = applyCalc({ ...item, deductions });
+      return { ...prev, items };
+    });
+  };
+
+  const updateDeduction = (itemIdx, dedIdx, patch) => {
+    setForm((prev) => {
+      const items = [...prev.items];
+      const item = items[itemIdx];
+      const deductions = [...(item.deductions || [])];
+      deductions[dedIdx] = { ...deductions[dedIdx], ...patch };
+      items[itemIdx] = applyCalc({ ...item, deductions });
+      return { ...prev, items };
+    });
+  };
+
+  const removeDeduction = (itemIdx, dedIdx) => {
+    setForm((prev) => {
+      const items = [...prev.items];
+      const item = items[itemIdx];
+      const deductions = (item.deductions || []).filter((_, i) => i !== dedIdx);
+      items[itemIdx] = applyCalc({ ...item, deductions });
       return { ...prev, items };
     });
   };
@@ -316,6 +372,8 @@ export default function BoqForm() {
           product,
           categoryId,
           nos: 1,
+          grossQty: calc.grossQty,
+          deductions: calc.deductions || [],
           specification: withSizeInSpec(
             i.specification,
             {
@@ -362,7 +420,7 @@ export default function BoqForm() {
         <div>
           <h1>{isEdit ? 'Edit BOQ' : 'Create BOQ Bill'}</h1>
           <p>
-            Nos is always 1. Enter Quantity + Rate. With formula: Amount = Qty × (W×H/D) × Rate.
+            Amount = Net Qty × Rate. Add size deductions (door / window) with negative nos — net area is billed.
           </p>
         </div>
       </div>
@@ -450,143 +508,232 @@ export default function BoqForm() {
           </div>
 
           <div className="boq-item-legend">
-            <span><b>Nos = 1</b> · enter <b>Quantity</b> + <b>Rate</b></span>
-            <span><b>None</b> = Qty × Rate only (no W/H/D)</span>
-            <span><b>W×H / W×D / W×H×D</b> = feet.inches (5.5 = 5&apos;5&quot;)</span>
+            <span><b>Nos = 1</b> on product · enter <b>Quantity</b> + dims + <b>Rate</b></span>
+            <span><b>Deduction</b> = negative nos (e.g. −1 door) × W × H/D</span>
+            <span><b>Net Qty</b> = wall area + deductions, then × Rate</span>
           </div>
 
           <div className="item-rows">
           {form.items.map((item, idx) => {
             const needsDims = formulaNeedsDims(item.formulaType);
+            const hasDeductions = needsDims && (item.deductions || []).length > 0;
             return (
-              <div
-                key={idx}
-                className={`item-row ${item.isSectionHeader ? 'is-section' : `with-image ${needsDims ? 'has-dims' : 'no-dims'}`}`}
-              >
-                {item.isSectionHeader ? (
-                  <>
-                    <select
-                      value={item.categoryId}
-                      onChange={(e) => {
-                        const cat = categories.find((c) => c._id === e.target.value);
-                        const label = catLabel(cat);
-                        updateItem(idx, {
-                          categoryId: e.target.value,
-                          categoryLabel: label,
-                          specification: label || item.specification,
-                        });
-                      }}
-                    >
-                      <option value="">Section category</option>
-                      {categories.map((c) => (
-                        <option key={c._id} value={c._id}>
-                          {catLabel(c)}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      value={item.specification}
-                      onChange={(e) => updateItem(idx, { specification: e.target.value, categoryLabel: e.target.value })}
-                      placeholder="Section title e.g. A. M.D Cabin 1 & 2"
-                    />
-                    <div /><div /><div /><div /><div />
-                  </>
-                ) : (
-                  <>
-                    <div className="item-thumb">
-                      {item.image ? (
-                        <img src={assetUrl(item.image)} alt="" />
-                      ) : (
-                        <span>No img</span>
+              <div key={idx} className="item-block">
+                <div
+                  className={`item-row ${item.isSectionHeader ? 'is-section' : `with-image ${needsDims ? 'has-dims' : 'no-dims'}`}`}
+                >
+                  {item.isSectionHeader ? (
+                    <>
+                      <select
+                        value={item.categoryId}
+                        onChange={(e) => {
+                          const cat = categories.find((c) => c._id === e.target.value);
+                          const label = catLabel(cat);
+                          updateItem(idx, {
+                            categoryId: e.target.value,
+                            categoryLabel: label,
+                            specification: label || item.specification,
+                          });
+                        }}
+                      >
+                        <option value="">Section category</option>
+                        {categories.map((c) => (
+                          <option key={c._id} value={c._id}>
+                            {catLabel(c)}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        value={item.specification}
+                        onChange={(e) => updateItem(idx, { specification: e.target.value, categoryLabel: e.target.value })}
+                        placeholder="Section title e.g. A. M.D Cabin 1 & 2"
+                      />
+                      <div /><div /><div /><div /><div />
+                    </>
+                  ) : (
+                    <>
+                      <div className="item-thumb">
+                        {item.image ? (
+                          <img src={assetUrl(item.image)} alt="" />
+                        ) : (
+                          <span>No img</span>
+                        )}
+                      </div>
+                      <textarea
+                        value={item.specification}
+                        onChange={(e) => updateItem(idx, { specification: e.target.value })}
+                        placeholder="Specification of work (Size auto-appends)"
+                        rows={2}
+                      />
+                      <input
+                        value={item.brand}
+                        onChange={(e) => updateItem(idx, { brand: e.target.value })}
+                        placeholder="Brand"
+                      />
+                      <select value={item.unit} onChange={(e) => updateItem(idx, { unit: e.target.value })}>
+                        <option>Nos</option>
+                        <option>Sft</option>
+                        <option>Rft</option>
+                        <option>Sqm</option>
+                        <option>Lumpsum</option>
+                      </select>
+                      <select
+                        value={item.formulaType || FORMULA_TYPES.NONE}
+                        onChange={(e) => updateItem(idx, { formulaType: e.target.value })}
+                        title="Price formula"
+                      >
+                        {FORMULA_OPTIONS.map((o) => (
+                          <option key={o.value} value={o.value}>{o.label}</option>
+                        ))}
+                      </select>
+                      <input
+                        type="number"
+                        step="0.01"
+                        value={item.quantity}
+                        onChange={(e) => updateItem(idx, { quantity: e.target.value })}
+                        placeholder="Qty"
+                        title="Quantity"
+                      />
+                      {needsDims && (
+                        <>
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            value={item.width}
+                            onChange={(e) => updateItem(idx, { width: e.target.value })}
+                            placeholder="W 5.5"
+                            title="Width feet.inches — 5.5 = 5'5&quot;"
+                          />
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            value={item.height}
+                            onChange={(e) => updateItem(idx, { height: e.target.value })}
+                            placeholder="H 5.5"
+                            title="Height feet.inches — 5.5 = 5'5&quot;"
+                            disabled={item.formulaType === FORMULA_TYPES.W_D}
+                            style={item.formulaType === FORMULA_TYPES.W_D ? { opacity: 0.35 } : undefined}
+                          />
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            value={item.depth}
+                            onChange={(e) => updateItem(idx, { depth: e.target.value })}
+                            placeholder="D 2.1"
+                            title="Depth feet.inches — 2.1 = 2'1&quot;"
+                            disabled={item.formulaType === FORMULA_TYPES.W_H}
+                            style={item.formulaType === FORMULA_TYPES.W_H ? { opacity: 0.35 } : undefined}
+                          />
+                          <input
+                            type="number"
+                            value={item.formulaArea ?? ''}
+                            readOnly
+                            title="Gross formula area (W×H / W×D / W×H×D)"
+                            placeholder="Area"
+                          />
+                        </>
                       )}
+                      <input
+                        type="number"
+                        value={item.rate}
+                        onChange={(e) => updateItem(idx, { rate: e.target.value })}
+                        placeholder="Rate"
+                        title="Price / Rate"
+                      />
+                      <input
+                        value={hasDeductions ? `${item.qty} → ₹${inr(item.amount)}` : inr(item.amount)}
+                        readOnly
+                        title={hasDeductions ? `Net qty ${item.qty} × rate = amount` : 'Amount'}
+                      />
+                    </>
+                  )}
+                  <button type="button" className="btn btn-danger btn-sm" onClick={() => removeItem(idx)}>
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+
+                {!item.isSectionHeader && needsDims && (
+                  <div className="deduct-panel">
+                    <div className="deduct-head">
+                      <span>
+                        Size deductions
+                        {hasDeductions && (
+                          <>
+                            {' · '}Gross <b>{item.grossQty}</b>
+                            {' · '}Less <b>{item.deductTotal}</b>
+                            {' · '}Net <b>{item.qty}</b>
+                            {' · '}× Rate = <b>₹{inr(item.amount)}</b>
+                          </>
+                        )}
+                      </span>
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => addDeduction(idx)}>
+                        <Plus size={14} /> Deduction
+                      </button>
                     </div>
-                    <textarea
-                      value={item.specification}
-                      onChange={(e) => updateItem(idx, { specification: e.target.value })}
-                      placeholder="Specification of work (Size auto-appends)"
-                      rows={2}
-                    />
-                    <input
-                      value={item.brand}
-                      onChange={(e) => updateItem(idx, { brand: e.target.value })}
-                      placeholder="Brand"
-                    />
-                    <select value={item.unit} onChange={(e) => updateItem(idx, { unit: e.target.value })}>
-                      <option>Nos</option>
-                      <option>Sft</option>
-                      <option>Rft</option>
-                      <option>Sqm</option>
-                      <option>Lumpsum</option>
-                    </select>
-                    <select
-                      value={item.formulaType || FORMULA_TYPES.NONE}
-                      onChange={(e) => updateItem(idx, { formulaType: e.target.value })}
-                      title="Price formula"
-                    >
-                      {FORMULA_OPTIONS.map((o) => (
-                        <option key={o.value} value={o.value}>{o.label}</option>
-                      ))}
-                    </select>
-                    <input
-                      type="number"
-                      step="0.01"
-                      value={item.quantity}
-                      onChange={(e) => updateItem(idx, { quantity: e.target.value })}
-                      placeholder="Qty"
-                      title="Quantity"
-                    />
-                    {needsDims && (
-                      <>
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          value={item.width}
-                          onChange={(e) => updateItem(idx, { width: e.target.value })}
-                          placeholder="W 5.5"
-                          title="Width feet.inches — 5.5 = 5'5&quot;"
-                        />
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          value={item.height}
-                          onChange={(e) => updateItem(idx, { height: e.target.value })}
-                          placeholder="H 5.5"
-                          title="Height feet.inches — 5.5 = 5'5&quot;"
-                          disabled={item.formulaType === FORMULA_TYPES.W_D}
-                          style={item.formulaType === FORMULA_TYPES.W_D ? { opacity: 0.35 } : undefined}
-                        />
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          value={item.depth}
-                          onChange={(e) => updateItem(idx, { depth: e.target.value })}
-                          placeholder="D 2.1"
-                          title="Depth feet.inches — 2.1 = 2'1&quot;"
-                          disabled={item.formulaType === FORMULA_TYPES.W_H}
-                          style={item.formulaType === FORMULA_TYPES.W_H ? { opacity: 0.35 } : undefined}
-                        />
-                        <input
-                          type="number"
-                          value={item.formulaArea ?? ''}
-                          readOnly
-                          title="Formula result (W×H / W×D / W×H×D)"
-                          placeholder="Area"
-                        />
-                      </>
+                    {hasDeductions && (
+                      <div className="deduct-rows">
+                        <div className="deduct-row deduct-row-head">
+                          <span>Label</span>
+                          <span>Nos</span>
+                          <span>W</span>
+                          <span>H</span>
+                          <span>D</span>
+                          <span>Qty</span>
+                          <span />
+                        </div>
+                        {(item.deductions || []).map((d, di) => (
+                          <div key={di} className="deduct-row">
+                            <input
+                              value={d.label}
+                              onChange={(e) => updateDeduction(idx, di, { label: e.target.value })}
+                              placeholder="Door deduction"
+                            />
+                            <input
+                              type="number"
+                              step="1"
+                              value={d.nos}
+                              onChange={(e) => updateDeduction(idx, di, { nos: e.target.value })}
+                              title="Use −1 to subtract (like Excel)"
+                            />
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              value={d.width}
+                              onChange={(e) => updateDeduction(idx, di, { width: e.target.value })}
+                              placeholder="W"
+                            />
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              value={d.height}
+                              onChange={(e) => updateDeduction(idx, di, { height: e.target.value })}
+                              placeholder="H"
+                              disabled={item.formulaType === FORMULA_TYPES.W_D}
+                              style={item.formulaType === FORMULA_TYPES.W_D ? { opacity: 0.35 } : undefined}
+                            />
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              value={d.depth}
+                              onChange={(e) => updateDeduction(idx, di, { depth: e.target.value })}
+                              placeholder="D"
+                              disabled={item.formulaType === FORMULA_TYPES.W_H}
+                              style={item.formulaType === FORMULA_TYPES.W_H ? { opacity: 0.35 } : undefined}
+                            />
+                            <input type="number" value={d.qty} readOnly title="nos × dims" />
+                            <button
+                              type="button"
+                              className="btn btn-danger btn-sm"
+                              onClick={() => removeDeduction(idx, di)}
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
                     )}
-                    <input
-                      type="number"
-                      value={item.rate}
-                      onChange={(e) => updateItem(idx, { rate: e.target.value })}
-                      placeholder="Rate"
-                      title="Price / Rate"
-                    />
-                    <input value={inr(item.amount)} readOnly title="Amount" />
-                  </>
+                  </div>
                 )}
-                <button type="button" className="btn btn-danger btn-sm" onClick={() => removeItem(idx)}>
-                  <Trash2 size={14} />
-                </button>
               </div>
             );
           })}

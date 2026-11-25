@@ -97,39 +97,74 @@ export function resolveProductBoqInfo(product = {}, category = null) {
   return { unit, formulaType };
 }
 
+/** Area for one set of dims using the item formula (W×H / W×D / W×H×D). */
+export function formulaAreaFromDims(formulaType, width, height, depth) {
+  const w = parseFeetInchesInput(width);
+  const h = parseFeetInchesInput(height);
+  const d = parseFeetInchesInput(depth);
+  if (formulaType === FORMULA_TYPES.W_H) return w * h;
+  if (formulaType === FORMULA_TYPES.W_D) return w * d;
+  if (formulaType === FORMULA_TYPES.W_H_D) return w * h * d;
+  return 1;
+}
+
 /**
- * Nos is always 1.
+ * Deduction line qty — Excel style: nos can be negative (e.g. -1 door).
+ * qty = nos × formula dims
+ */
+export function calcDeductionLine(deduction = {}, formulaType = FORMULA_TYPES.NONE) {
+  const rawNos = Number(deduction.nos);
+  const nos = Number.isFinite(rawNos) ? rawNos : -1;
+  const area = Math.round(
+    formulaAreaFromDims(formulaType, deduction.width, deduction.height, deduction.depth) * 100
+  ) / 100;
+  const qty = Math.round(nos * area * 100) / 100;
+  return {
+    label: deduction.label || 'Deduction',
+    nos,
+    width: deduction.width === '' || deduction.width == null ? 0 : deduction.width,
+    height: deduction.height === '' || deduction.height == null ? 0 : deduction.height,
+    depth: deduction.depth === '' || deduction.depth == null ? 0 : deduction.depth,
+    qty,
+  };
+}
+
+/**
+ * Nos is always 1 on the main product row.
  * - none: Amount = Quantity × Rate (no W/H/D)
- * - W_H / W_D / W_H_D: Amount = Quantity × formula × Rate
+ * - W_H / W_D / W_H_D: Amount = NetQty × Rate
+ *   NetQty = (Qty × formula) + Σ(deduction nos × dims)  — deductions use negative nos
  */
 export function calcLineItem(item = {}) {
   const rate = Number(item.rate) || 0;
   const formulaType = item.formulaType || FORMULA_TYPES.NONE;
 
-  const w = parseFeetInchesInput(item.width);
-  const h = parseFeetInchesInput(item.height);
-  const d = parseFeetInchesInput(item.depth);
-
-  let formulaArea = 1;
-  if (formulaType === FORMULA_TYPES.W_H) {
-    formulaArea = w * h;
-  } else if (formulaType === FORMULA_TYPES.W_D) {
-    formulaArea = w * d;
-  } else if (formulaType === FORMULA_TYPES.W_H_D) {
-    formulaArea = w * h * d;
-  }
+  const formulaArea = Math.round(
+    formulaAreaFromDims(formulaType, item.width, item.height, item.depth) * 100
+  ) / 100;
 
   const rawQty = Number(item.quantity);
   const quantity = Number.isFinite(rawQty) && rawQty >= 0 ? rawQty : 1;
 
-  formulaArea = Math.round(formulaArea * 100) / 100;
-  const qty = Math.round(quantity * formulaArea * 100) / 100;
+  const grossQty = Math.round(quantity * formulaArea * 100) / 100;
+
+  const deductions = Array.isArray(item.deductions)
+    ? item.deductions.map((d) => calcDeductionLine(d, formulaType))
+    : [];
+  const deductTotal = Math.round(
+    deductions.reduce((s, d) => s + Number(d.qty || 0), 0) * 100
+  ) / 100;
+
+  const qty = Math.round((grossQty + deductTotal) * 100) / 100;
   const amount = Math.round(qty * rate * 100) / 100;
 
   return {
     nos: 1,
     quantity,
     formulaArea,
+    grossQty,
+    deductions,
+    deductTotal,
     qty,
     rate,
     amount,
@@ -237,12 +272,28 @@ export function withSizeInSpec(specification, dims = {}, quantity, formulaType) 
   let base = String(specification || '')
     .replace(SIZE_RE, ' ')
     .replace(QTY_RE, ' ')
+    .replace(/\s*\(Less:[^)]*\)\s*/gi, ' ')
+    .replace(/\s*\(Net\s*Qty\s*:[^)]*\)\s*/gi, ' ')
     .replace(/\s+/g, ' ')
     .trim();
   const size = formulaNeedsDims(formulaType) ? buildSizeText(dims, formulaType) : '';
   const q = Number(quantity);
   const qtyPart = Number.isFinite(q) && q > 0 ? `(Qty : ${q})` : '';
   return [base, size, qtyPart].filter(Boolean).join(' ').trim();
+}
+
+/** Human-readable deduction summary for view / PDF notes. */
+export function formatDeductionsSummary(deductions = [], formulaType) {
+  if (!deductions?.length) return '';
+  return deductions
+    .map((d) => {
+      const size = buildSizeText(
+        { width: d.width, height: d.height, depth: d.depth },
+        formulaType
+      ).replace(/^\(Size\s*:\s*/i, '').replace(/\)$/, '');
+      return `${d.label || 'Deduction'}: nos ${d.nos}${size ? ` × ${size}` : ''} = ${d.qty}`;
+    })
+    .join('; ');
 }
 
 export function withCategorySections(items = []) {
