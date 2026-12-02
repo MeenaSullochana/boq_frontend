@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import api, { assetUrl } from '../api';
 import { useAuth } from '../context/AuthContext';
-import { formatDeductionsSummary, withCategorySections } from '../utils/boqFormula';
+import { isHeaderItem, withCategorySections } from '../utils/boqFormula';
 
 const inr = (n) => Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 });
 
@@ -109,16 +109,18 @@ export default function BoqView() {
             </thead>
             <tbody>
               {displayItems.map((item, idx) => {
-                if (item.isSectionHeader) {
-                  sectionSl = 0;
+                if (isHeaderItem(item)) {
+                  if (item.rowType !== 'subheading') sectionSl = 0;
                   return (
-                    <tr key={item._id || `s-${idx}`} className="boq-section-row">
+                    <tr
+                      key={item._id || `s-${idx}`}
+                      className={`boq-section-row ${item.rowType === 'subheading' ? 'boq-subheading-row' : 'boq-heading-row'}`}
+                    >
                       <td colSpan={9}>{item.specification || item.categoryLabel}</td>
                     </tr>
                   );
                 }
                 sectionSl += 1;
-                const deductNote = formatDeductionsSummary(item.deductions, item.formulaType);
                 return (
                   <tr key={item._id || `i-${idx}`}>
                     <td className="c">{sectionSl}</td>
@@ -127,12 +129,6 @@ export default function BoqView() {
                         <img className="boq-inline-img" src={assetUrl(item.image)} alt="" />
                       ) : null}
                       <span className="spec-text">{item.specification}</span>
-                      {deductNote ? (
-                        <div className="boq-deduct-note">
-                          Less: {deductNote}
-                          {item.grossQty != null ? ` · Gross ${item.grossQty} → Net ${item.qty}` : ''}
-                        </div>
-                      ) : null}
                     </td>
                     <td>{item.brand || ''}</td>
                     <td className="c">{item.unit}</td>

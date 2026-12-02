@@ -268,18 +268,28 @@ export function buildSizeText({ width, depth, height } = {}, formulaType) {
 const SIZE_RE = /\s*\(Size\s*:[^)]*\)\s*/gi;
 const QTY_RE = /\s*\(Qty\s*:[^)]*\)\s*/gi;
 
-export function withSizeInSpec(specification, dims = {}, quantity, formulaType) {
-  let base = String(specification || '')
+/** Strip auto Size/Qty tags — specification stays as the user typed it. */
+export function cleanSpecification(specification = '') {
+  return String(specification || '')
     .replace(SIZE_RE, ' ')
     .replace(QTY_RE, ' ')
     .replace(/\s*\(Less:[^)]*\)\s*/gi, ' ')
     .replace(/\s*\(Net\s*Qty\s*:[^)]*\)\s*/gi, ' ')
     .replace(/\s+/g, ' ')
     .trim();
-  const size = formulaNeedsDims(formulaType) ? buildSizeText(dims, formulaType) : '';
-  const q = Number(quantity);
-  const qtyPart = Number.isFinite(q) && q > 0 ? `(Qty : ${q})` : '';
-  return [base, size, qtyPart].filter(Boolean).join(' ').trim();
+}
+
+/** @deprecated Size is no longer auto-appended to specification. */
+export function withSizeInSpec(specification) {
+  return cleanSpecification(specification);
+}
+
+export function isHeaderItem(item = {}) {
+  return (
+    item.isSectionHeader === true ||
+    item.rowType === 'heading' ||
+    item.rowType === 'subheading'
+  );
 }
 
 /** Human-readable deduction summary for view / PDF notes. */
@@ -308,6 +318,7 @@ export function withCategorySections(items = []) {
     if (key !== lastKey) {
       out.push({
         isSectionHeader: true,
+        rowType: 'heading',
         specification: label,
         categoryLabel: label,
         categoryId: item.categoryId || '',

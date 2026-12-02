@@ -580,39 +580,46 @@ table.data tr:hover td { background: #fffaf6; }
   min-width: 0;
 }
 .boq-builder .item-row.with-image.no-dims {
-  /* thumb, spec, brand, unit, formula, qty, rate, amount, delete */
+  /* thumb, spec, brand, unit, formula, qty, rate, amount, remarks, delete */
   grid-template-columns:
     52px
-    minmax(200px, 1.8fr)
-    minmax(90px, 0.75fr)
-    minmax(72px, 0.5fr)
-    minmax(130px, 1fr)
-    minmax(70px, 0.5fr)
-    minmax(80px, 0.6fr)
+    minmax(180px, 1.6fr)
+    minmax(80px, 0.7fr)
+    minmax(68px, 0.45fr)
+    minmax(120px, 0.9fr)
+    minmax(64px, 0.45fr)
+    minmax(72px, 0.55fr)
+    minmax(90px, 0.7fr)
+    minmax(100px, 0.8fr)
+    auto;
+  align-items: center;
+  min-width: 1020px;
+}
+.boq-builder .item-row.with-image.has-dims {
+  /* + W / H / D / Area + remarks */
+  grid-template-columns:
+    52px
+    minmax(150px, 1.3fr)
+    minmax(72px, 0.55fr)
+    minmax(64px, 0.4fr)
+    minmax(110px, 0.85fr)
+    minmax(54px, 0.38fr)
+    minmax(50px, 0.36fr)
+    minmax(50px, 0.36fr)
+    minmax(50px, 0.36fr)
+    minmax(58px, 0.42fr)
+    minmax(68px, 0.5fr)
+    minmax(88px, 0.65fr)
     minmax(100px, 0.75fr)
     auto;
   align-items: center;
-  min-width: 960px;
+  min-width: 1280px;
 }
-.boq-builder .item-row.with-image.has-dims {
-  /* + W / H / D / Area depending on formula — keep room for all three dims */
-  grid-template-columns:
-    52px
-    minmax(160px, 1.4fr)
-    minmax(80px, 0.65fr)
-    minmax(68px, 0.45fr)
-    minmax(120px, 0.9fr)
-    minmax(58px, 0.42fr)
-    minmax(54px, 0.4fr)
-    minmax(54px, 0.4fr)
-    minmax(54px, 0.4fr)
-    minmax(64px, 0.48fr)
-    minmax(72px, 0.55fr)
-    minmax(96px, 0.7fr)
-    auto;
-  align-items: center;
-  min-width: 1180px;
+.boq-builder .item-block .item-row.with-image {
+  min-width: 0;
 }
+.boq-builder .item-block .item-row.with-image.no-dims { min-width: 1020px; }
+.boq-builder .item-block .item-row.with-image.has-dims { min-width: 1280px; }
 .boq-builder .item-row input,
 .boq-builder .item-row select,
 .boq-builder .item-row textarea {
@@ -876,6 +883,32 @@ table.data tr:hover td { background: #fffaf6; }
 .boq-section-row td {
   background: #9dc3e6 !important;
   font-weight: 700;
+}
+.boq-heading-row td {
+  background: #9dc3e6 !important;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+}
+.boq-subheading-row td {
+  background: #c5ddf0 !important;
+  font-weight: 700;
+  padding-left: 18px !important;
+}
+.product-picker-foot {
+  padding: 8px 12px;
+  border-top: 1px solid var(--line);
+  font-size: 0.75rem;
+  color: var(--muted);
+  background: #fafafa;
+}
+.product-picker-list {
+  max-height: 360px;
+}
+.boq-builder .item-row.is-subheading {
+  background: #f3f8fc;
+}
+.boq-builder .item-row .remarks-input {
+  min-width: 110px;
 }
 .boq-sheet-table .c { text-align: center; }
 .boq-sheet-table .r { text-align: right; }
