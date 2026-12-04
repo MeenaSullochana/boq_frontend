@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { Plus, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronUp, GripVertical, Plus, Trash2 } from 'lucide-react';
 import api, { assetUrl } from '../api';
 import { useAuth } from '../context/AuthContext';
 import ProductPicker from '../components/ProductPicker';
@@ -24,6 +24,8 @@ function catLabel(cat) {
 }
 
 const inr = (n) => Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 });
+let rowKeySeq = 0;
+const nextRowKey = () => `row-${Date.now()}-${++rowKeySeq}`;
 
 const blankDeduction = () => ({
   label: 'Door deduction',
@@ -35,6 +37,7 @@ const blankDeduction = () => ({
 });
 
 const blankItem = (overrides = {}) => ({
+  _key: nextRowKey(),
   product: '',
   categoryId: '',
   categoryLabel: '',
@@ -58,6 +61,16 @@ const blankItem = (overrides = {}) => ({
   isSectionHeader: false,
   ...overrides,
 });
+
+const makeHeader = (level = 'heading') => {
+  const isSub = level === 'subheading';
+  return blankItem({
+    rowType: isSub ? 'subheading' : 'heading',
+    isSectionHeader: true,
+    specification: isSub ? 'Sub heading' : 'Heading',
+    categoryLabel: isSub ? 'Sub heading' : 'Heading',
+  });
+};
 
 function applyCalc(item) {
   if (isHeaderItem(item)) {
@@ -96,6 +109,10 @@ export default function BoqForm() {
 
   const [categories, setCategories] = useState([]);
   const [busy, setBusy] = useState(false);
+  const [dragIndex, setDragIndex] = useState(null);
+  const [dropIndex, setDropIndex] = useState(null);
+  const [insertMenuIdx, setInsertMenuIdx] = useState(null);
+  const dragIndexRef = useRef(null);
   const [form, setForm] = useState({
     title: 'FESTON INTERIOR WORKS COSTING',
     clientName: '',
@@ -107,6 +124,15 @@ export default function BoqForm() {
     gstPercent: 18,
     items: [blankItem()],
   });
+
+  useEffect(() => {
+    if (insertMenuIdx == null) return undefined;
+    const onDoc = (e) => {
+      if (!e.target.closest?.('.boq-add-wrap')) setInsertMenuIdx(null);
+    };
+    document.addEventListener('mousedown', onDoc);
+    return () => document.removeEventListener('mousedown', onDoc);
+  }, [insertMenuIdx]);
 
   useEffect(() => {
     if (isEdit && !isAdmin) {
@@ -137,6 +163,7 @@ export default function BoqForm() {
                   const base = {
                     ...blankItem(),
                     ...i,
+                    _key: nextRowKey(),
                     product: i.product || '',
                     categoryId: i.categoryId || '',
                     image: i.image || '',
@@ -256,14 +283,12 @@ export default function BoqForm() {
     });
   };
 
-  const addProductLine = (p) => {
-    if (!p?._id) return;
+  const productFields = (p) => {
     const cat =
       categories.find((c) => c._id === (p.category?._id || p.category)) || p.category || null;
     const label = catLabel(cat);
     const { unit, formulaType } = resolveProductBoqInfo(p, cat);
-    const base = applyCalc({
-      ...blankItem(),
+    return {
       product: p._id,
       categoryId: cat?._id || '',
       categoryLabel: label,
@@ -273,6 +298,14 @@ export default function BoqForm() {
       unit,
       formulaType,
       rate: p.rate || 0,
+    };
+  };
+
+  const addProductLine = (p) => {
+    if (!p?._id) return;
+    const base = applyCalc({
+      ...blankItem(),
+      ...productFields(p),
       quantity: 1,
       nos: 1,
       remarks: '',
@@ -285,20 +318,84 @@ export default function BoqForm() {
     });
   };
 
+  const fillItemWithProduct = (idx, p) => {
+    if (!p?._id) return;
+    setForm((prev) => {
+      const items = [...prev.items];
+      const current = items[idx];
+      if (isHeaderItem(current)) return prev;
+      items[idx] = applyCalc({
+        ...current,
+        ...productFields(p),
+        quantity: current.quantity || 1,
+        nos: 1,
+        remarks: current.remarks || '',
+        deductions: current.deductions || [],
+        width: current.width || '',
+        height: current.height || '',
+        depth: current.depth || '',
+      });
+      return { ...prev, items };
+    });
+  };
+
+  const insertAfter = (idx, kind) => {
+    let row;
+    if (kind === 'heading' || kind === 'subheading') row = makeHeader(kind);
+    else row = blankItem();
+
+    setForm((prev) => {
+      const items = [...prev.items];
+      const at = Math.max(-1, Math.min(idx, items.length - 1));
+      items.splice(at + 1, 0, row);
+      return { ...prev, items };
+    });
+  };
+
   const addHeading = (level = 'heading') => {
-    const isSub = level === 'subheading';
     setForm((prev) => ({
       ...prev,
-      items: [
-        ...prev.items,
-        blankItem({
-          rowType: isSub ? 'subheading' : 'heading',
-          isSectionHeader: true,
-          specification: isSub ? 'Sub heading' : 'Heading',
-          categoryLabel: isSub ? 'Sub heading' : 'Heading',
-        }),
-      ],
+      items: [...prev.items, makeHeader(level)],
     }));
+  };
+
+  const moveItem = (from, to) => {
+    if (from === to || from < 0 || to < 0) return;
+    setForm((prev) => {
+      const items = [...prev.items];
+      if (from >= items.length || to >= items.length) return prev;
+      const [row] = items.splice(from, 1);
+      items.splice(to, 0, row);
+      return { ...prev, items };
+    });
+  };
+
+  const onDragStart = (idx, e) => {
+    dragIndexRef.current = idx;
+    setDragIndex(idx);
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', String(idx));
+  };
+
+  const onDragOver = (idx, e) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    if (dropIndex !== idx) setDropIndex(idx);
+  };
+
+  const onDrop = (idx, e) => {
+    e.preventDefault();
+    const from = dragIndexRef.current ?? Number(e.dataTransfer.getData('text/plain'));
+    if (Number.isFinite(from)) moveItem(from, idx);
+    dragIndexRef.current = null;
+    setDragIndex(null);
+    setDropIndex(null);
+  };
+
+  const onDragEnd = () => {
+    dragIndexRef.current = null;
+    setDragIndex(null);
+    setDropIndex(null);
   };
 
   const removeItem = (idx) => {
@@ -334,12 +431,13 @@ export default function BoqForm() {
     const items = form.items
       .filter((i) => isHeaderItem(i) || i.specification)
       .map((i) => {
-        const product = i.product || null;
-        const categoryId = i.categoryId || null;
-        if (isHeaderItem(i)) {
+        const { _key, ...rest } = i;
+        const product = rest.product || null;
+        const categoryId = rest.categoryId || null;
+        if (isHeaderItem(rest)) {
           return {
-            ...i,
-            rowType: i.rowType === 'subheading' ? 'subheading' : 'heading',
+            ...rest,
+            rowType: rest.rowType === 'subheading' ? 'subheading' : 'heading',
             isSectionHeader: true,
             product: undefined,
             categoryId,
@@ -348,13 +446,13 @@ export default function BoqForm() {
             qty: 0,
             quantity: 1,
             nos: 1,
-            remarks: i.remarks || '',
-            specification: cleanSpecification(i.specification || i.categoryLabel || 'Heading'),
+            remarks: rest.remarks || '',
+            specification: cleanSpecification(rest.specification || rest.categoryLabel || 'Heading'),
           };
         }
-        const calc = calcLineItem(i);
+        const calc = calcLineItem(rest);
         return {
-          ...i,
+          ...rest,
           ...calc,
           rowType: 'item',
           isSectionHeader: false,
@@ -363,9 +461,9 @@ export default function BoqForm() {
           nos: 1,
           grossQty: calc.grossQty,
           deductions: calc.deductions || [],
-          specification: cleanSpecification(i.specification),
-          remarks: i.remarks || '',
-          image: i.image || '',
+          specification: cleanSpecification(rest.specification),
+          remarks: rest.remarks || '',
+          image: rest.image || '',
         };
       });
     if (!items.length) return toast.error('Add at least one item');
@@ -401,7 +499,7 @@ export default function BoqForm() {
         <div>
           <h1>{isEdit ? 'Edit BOQ' : 'Create BOQ Bill'}</h1>
           <p>
-            Structure as Heading → Sub heading → Specification. Size dims stay for calculation only — not written into the spec.
+            Clear structure: Heading → Sub heading → Item. Add below any row, drag to reorder.
           </p>
         </div>
       </div>
@@ -486,15 +584,16 @@ export default function BoqForm() {
                 className="btn btn-secondary btn-sm"
                 onClick={() => setForm((p) => ({ ...p, items: [...p.items, blankItem()] }))}
               >
-                <Plus size={14} /> Specification
+                <Plus size={14} /> Item
               </button>
             </div>
           </div>
 
           <div className="boq-item-legend">
-            <span><b>Heading</b> → <b>Sub heading</b> → product / specification rows</span>
-            <span>W/H/D used for amount only — not added to specification text</span>
-            <span>Deductions affect net qty × rate (hidden on printed bill)</span>
+            <span>1. <b>Heading</b></span>
+            <span>2. <b>Sub heading</b> under it</span>
+            <span>3. <b>Item</b> with product / rate</span>
+            <span>Drag ≡ or use ↑↓ to move</span>
           </div>
 
           <div className="item-rows">
@@ -503,150 +602,269 @@ export default function BoqForm() {
               const needsDims = !header && formulaNeedsDims(item.formulaType);
               const hasDeductions = needsDims && (item.deductions || []).length > 0;
               const isSub = item.rowType === 'subheading';
+              const kind = isSub ? 'subheading' : header ? 'heading' : 'item';
+              const kindLabel = isSub ? 'Sub heading' : header ? 'Heading' : 'Item';
+              const isDragging = dragIndex === idx;
+              const isDropTarget = dropIndex === idx && dragIndex !== null && dragIndex !== idx;
+              const menuOpen = insertMenuIdx === idx;
 
               return (
-                <div key={idx} className="item-block">
-                  <div
-                    className={`item-row ${
-                      header
-                        ? `is-section ${isSub ? 'is-subheading' : ''}`
-                        : `with-image ${needsDims ? 'has-dims' : 'no-dims'}`
-                    }`}
-                  >
-                    {header ? (
-                      <>
-                        <select
-                          value={item.rowType === 'subheading' ? 'subheading' : 'heading'}
-                          onChange={(e) =>
-                            updateItem(idx, {
-                              rowType: e.target.value,
-                              isSectionHeader: true,
-                            })
-                          }
-                          title="Row level"
+                <div
+                  key={item._key || idx}
+                  className={`boq-card boq-card-${kind} ${isDragging ? 'is-dragging' : ''} ${isDropTarget ? 'is-drop-target' : ''}`}
+                  onDragOver={(e) => onDragOver(idx, e)}
+                  onDrop={(e) => {
+                    onDrop(idx, e);
+                    setInsertMenuIdx(null);
+                  }}
+                >
+                  <div className="boq-card-head">
+                    <div className="boq-card-left">
+                      <span
+                        className="drag-handle"
+                        title="Drag to move"
+                        draggable
+                        onDragStart={(e) => onDragStart(idx, e)}
+                        onDragEnd={onDragEnd}
+                      >
+                        <GripVertical size={16} />
+                      </span>
+                      <span className="boq-card-num">{idx + 1}</span>
+                      <span className={`boq-card-badge badge-${kind}`}>{kindLabel}</span>
+                    </div>
+                    <div className="boq-card-right">
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        title="Move up"
+                        disabled={idx === 0}
+                        onClick={() => moveItem(idx, idx - 1)}
+                      >
+                        <ChevronUp size={16} />
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        title="Move down"
+                        disabled={idx >= form.items.length - 1}
+                        onClick={() => moveItem(idx, idx + 1)}
+                      >
+                        <ChevronDown size={16} />
+                      </button>
+                      <div className="boq-add-wrap">
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => setInsertMenuIdx(menuOpen ? null : idx)}
                         >
-                          <option value="heading">Heading</option>
-                          <option value="subheading">Sub heading</option>
-                        </select>
-                        <input
-                          value={item.specification}
-                          onChange={(e) =>
-                            updateItem(idx, {
-                              specification: e.target.value,
-                              categoryLabel: e.target.value,
-                            })
-                          }
-                          placeholder={isSub ? 'Sub heading e.g. Storage unit' : 'Heading e.g. A. M.D Cabin 1 & 2'}
-                        />
-                        <div /><div /><div /><div /><div />
-                      </>
+                          <Plus size={14} /> Add below
+                        </button>
+                        {menuOpen && (
+                          <div className="boq-add-menu">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                insertAfter(idx, 'heading');
+                                setInsertMenuIdx(null);
+                              }}
+                            >
+                              Heading
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                insertAfter(idx, 'subheading');
+                                setInsertMenuIdx(null);
+                              }}
+                            >
+                              Sub heading
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                insertAfter(idx, 'item');
+                                setInsertMenuIdx(null);
+                              }}
+                            >
+                              Item / specification
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                      <button type="button" className="btn btn-danger btn-sm" onClick={() => removeItem(idx)}>
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="boq-card-body">
+                    {header ? (
+                      <div className="boq-card-fields boq-card-fields-header">
+                        <label className="field">
+                          Type
+                          <select
+                            value={item.rowType === 'subheading' ? 'subheading' : 'heading'}
+                            onChange={(e) =>
+                              updateItem(idx, {
+                                rowType: e.target.value,
+                                isSectionHeader: true,
+                              })
+                            }
+                          >
+                            <option value="heading">Heading</option>
+                            <option value="subheading">Sub heading</option>
+                          </select>
+                        </label>
+                        <label className="field full">
+                          Title
+                          <input
+                            value={item.specification}
+                            onChange={(e) =>
+                              updateItem(idx, {
+                                specification: e.target.value,
+                                categoryLabel: e.target.value,
+                              })
+                            }
+                            placeholder={isSub ? 'e.g. Storage unit' : 'e.g. A. M.D Cabin 1 & 2'}
+                          />
+                        </label>
+                      </div>
                     ) : (
                       <>
-                        <div className="item-thumb">
-                          {item.image ? (
-                            <img src={assetUrl(item.image)} alt="" />
-                          ) : (
-                            <span>No img</span>
-                          )}
+                        <div className="boq-card-fields boq-card-product">
+                          <label className="field full">
+                            Select product
+                            <ProductPicker
+                              placeholder={item.product ? 'Change product…' : 'Select product for this item…'}
+                              onSelect={(p) => fillItemWithProduct(idx, p)}
+                            />
+                          </label>
                         </div>
-                        <textarea
-                          value={item.specification}
-                          onChange={(e) => updateItem(idx, { specification: e.target.value })}
-                          placeholder="Specification of work"
-                          rows={2}
-                        />
-                        <input
-                          value={item.brand}
-                          onChange={(e) => updateItem(idx, { brand: e.target.value })}
-                          placeholder="Brand"
-                        />
-                        <select value={item.unit} onChange={(e) => updateItem(idx, { unit: e.target.value })}>
-                          <option>Nos</option>
-                          <option>Sft</option>
-                          <option>Rft</option>
-                          <option>Sqm</option>
-                          <option>Lumpsum</option>
-                        </select>
-                        <select
-                          value={item.formulaType || FORMULA_TYPES.NONE}
-                          onChange={(e) => updateItem(idx, { formulaType: e.target.value })}
-                          title="Price formula"
-                        >
-                          {FORMULA_OPTIONS.map((o) => (
-                            <option key={o.value} value={o.value}>{o.label}</option>
-                          ))}
-                        </select>
-                        <input
-                          type="number"
-                          step="0.01"
-                          value={item.quantity}
-                          onChange={(e) => updateItem(idx, { quantity: e.target.value })}
-                          placeholder="Qty"
-                          title="Quantity"
-                        />
-                        {needsDims && (
-                          <>
-                            <input
-                              type="text"
-                              inputMode="decimal"
-                              value={item.width}
-                              onChange={(e) => updateItem(idx, { width: e.target.value })}
-                              placeholder="W 5.5"
-                              title="Width feet.inches — 5.5 = 5'5&quot;"
+
+                        <div className="boq-card-fields">
+                          <div className="item-thumb">
+                            {item.image ? (
+                              <img src={assetUrl(item.image)} alt="" />
+                            ) : (
+                              <span>No img</span>
+                            )}
+                          </div>
+                          <label className="field full">
+                            Specification
+                            <textarea
+                              value={item.specification}
+                              onChange={(e) => updateItem(idx, { specification: e.target.value })}
+                              placeholder="Work description"
+                              rows={2}
                             />
+                          </label>
+                        </div>
+
+                        <div className="boq-card-fields boq-card-grid">
+                          <label className="field">
+                            Brand
                             <input
-                              type="text"
-                              inputMode="decimal"
-                              value={item.height}
-                              onChange={(e) => updateItem(idx, { height: e.target.value })}
-                              placeholder="H 5.5"
-                              title="Height feet.inches — 5.5 = 5'5&quot;"
-                              disabled={item.formulaType === FORMULA_TYPES.W_D}
-                              style={item.formulaType === FORMULA_TYPES.W_D ? { opacity: 0.35 } : undefined}
+                              value={item.brand}
+                              onChange={(e) => updateItem(idx, { brand: e.target.value })}
+                              placeholder="Optional"
                             />
-                            <input
-                              type="text"
-                              inputMode="decimal"
-                              value={item.depth}
-                              onChange={(e) => updateItem(idx, { depth: e.target.value })}
-                              placeholder="D 2.1"
-                              title="Depth feet.inches — 2.1 = 2'1&quot;"
-                              disabled={item.formulaType === FORMULA_TYPES.W_H}
-                              style={item.formulaType === FORMULA_TYPES.W_H ? { opacity: 0.35 } : undefined}
-                            />
+                          </label>
+                          <label className="field">
+                            Unit
+                            <select value={item.unit} onChange={(e) => updateItem(idx, { unit: e.target.value })}>
+                              <option>Nos</option>
+                              <option>Sft</option>
+                              <option>Rft</option>
+                              <option>Sqm</option>
+                              <option>Lumpsum</option>
+                            </select>
+                          </label>
+                          <label className="field">
+                            Formula
+                            <select
+                              value={item.formulaType || FORMULA_TYPES.NONE}
+                              onChange={(e) => updateItem(idx, { formulaType: e.target.value })}
+                            >
+                              {FORMULA_OPTIONS.map((o) => (
+                                <option key={o.value} value={o.value}>{o.label}</option>
+                              ))}
+                            </select>
+                          </label>
+                          <label className="field">
+                            Qty
                             <input
                               type="number"
-                              value={item.formulaArea ?? ''}
-                              readOnly
-                              title="Gross formula area"
-                              placeholder="Area"
+                              step="0.01"
+                              value={item.quantity}
+                              onChange={(e) => updateItem(idx, { quantity: e.target.value })}
                             />
-                          </>
-                        )}
-                        <input
-                          type="number"
-                          value={item.rate}
-                          onChange={(e) => updateItem(idx, { rate: e.target.value })}
-                          placeholder="Rate"
-                          title="Price / Rate"
-                        />
-                        <input
-                          value={hasDeductions ? `${item.qty} → ₹${inr(item.amount)}` : inr(item.amount)}
-                          readOnly
-                          title={hasDeductions ? `Net qty ${item.qty} × rate = amount` : 'Amount'}
-                        />
-                        <input
-                          className="remarks-input"
-                          value={item.remarks || ''}
-                          onChange={(e) => updateItem(idx, { remarks: e.target.value })}
-                          placeholder="Remarks"
-                          title="Remarks (shown on bill)"
-                        />
+                          </label>
+                          {needsDims && (
+                            <>
+                              <label className="field">
+                                Width (W)
+                                <input
+                                  type="text"
+                                  inputMode="decimal"
+                                  value={item.width}
+                                  onChange={(e) => updateItem(idx, { width: e.target.value })}
+                                  placeholder="5.5 = 5'5&quot;"
+                                />
+                              </label>
+                              <label className="field">
+                                Height (H)
+                                <input
+                                  type="text"
+                                  inputMode="decimal"
+                                  value={item.height}
+                                  onChange={(e) => updateItem(idx, { height: e.target.value })}
+                                  placeholder="5.5 = 5'5&quot;"
+                                  disabled={item.formulaType === FORMULA_TYPES.W_D}
+                                />
+                              </label>
+                              <label className="field">
+                                Depth (D)
+                                <input
+                                  type="text"
+                                  inputMode="decimal"
+                                  value={item.depth}
+                                  onChange={(e) => updateItem(idx, { depth: e.target.value })}
+                                  placeholder="2.1 = 2'1&quot;"
+                                  disabled={item.formulaType === FORMULA_TYPES.W_H}
+                                />
+                              </label>
+                              <label className="field">
+                                Area
+                                <input type="number" value={item.formulaArea ?? ''} readOnly />
+                              </label>
+                            </>
+                          )}
+                          <label className="field">
+                            Rate
+                            <input
+                              type="number"
+                              value={item.rate}
+                              onChange={(e) => updateItem(idx, { rate: e.target.value })}
+                            />
+                          </label>
+                          <label className="field">
+                            Amount
+                            <input
+                              value={hasDeductions ? `${item.qty} → ₹${inr(item.amount)}` : `₹ ${inr(item.amount)}`}
+                              readOnly
+                            />
+                          </label>
+                          <label className="field full">
+                            Remarks
+                            <input
+                              value={item.remarks || ''}
+                              onChange={(e) => updateItem(idx, { remarks: e.target.value })}
+                              placeholder="Shown on bill"
+                            />
+                          </label>
+                        </div>
                       </>
                     )}
-                    <button type="button" className="btn btn-danger btn-sm" onClick={() => removeItem(idx)}>
-                      <Trash2 size={14} />
-                    </button>
                   </div>
 
                   {!header && needsDims && (
@@ -690,7 +908,6 @@ export default function BoqForm() {
                                 step="1"
                                 value={d.nos}
                                 onChange={(e) => updateDeduction(idx, di, { nos: e.target.value })}
-                                title="Use −1 to subtract"
                               />
                               <input
                                 type="text"
@@ -706,7 +923,6 @@ export default function BoqForm() {
                                 onChange={(e) => updateDeduction(idx, di, { height: e.target.value })}
                                 placeholder="H"
                                 disabled={item.formulaType === FORMULA_TYPES.W_D}
-                                style={item.formulaType === FORMULA_TYPES.W_D ? { opacity: 0.35 } : undefined}
                               />
                               <input
                                 type="text"
@@ -715,7 +931,6 @@ export default function BoqForm() {
                                 onChange={(e) => updateDeduction(idx, di, { depth: e.target.value })}
                                 placeholder="D"
                                 disabled={item.formulaType === FORMULA_TYPES.W_H}
-                                style={item.formulaType === FORMULA_TYPES.W_H ? { opacity: 0.35 } : undefined}
                               />
                               <input type="number" value={d.qty} readOnly />
                               <button
